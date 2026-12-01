@@ -17,24 +17,28 @@ clear all; close all; clc;
 % -                     INPUT GLOBAL VARIABLES                            -
 % -------------------------------------------------------------------------
 %% Common variables
-test_mode           = 1;        % Decides whether send signals over the air or not (test mode)
-plot_signals        = 1;        % Decides whether we want to plot signals or not
-M                   = 9;        % Oversamplig factor
-fs                  = 10e5;     % Sampling frequency (after oversampling)
-fc                  = 2.4e9;    % Carrier frequency
-automatic_beginning_detection = 1; % Decides whether we want to use an algorithm for automatic detection of beginning for xfI and xfQ or not
+test_mode                                                       = 1;        % Decides whether send signals over the air or not (test mode)
+plot_signals                                                    = 1;        % Decides whether we want to plot signals or not
+M                                                               = 9;        % Oversamplig factor
+fs                                                              = 10000;    % Sampling frequency (after oversampling)
+fc                                                              = 2000;     % Carrier frequency
+automatic_beginning_detection                                   = 1;        % Decides whether we want to use an algorithm for automatic detection of beginning for xfI and xfQ or not
+automatic_beginning_detecion_correlation_tolerance              = 0.0005;   % When detecting where to take x signal from 20K received y signal, we use cross correlation and detect the maximum with a tolerance such that correlation >= maximum - tolerance
+normalize_rms                                                   = 0;        % Decides whether we want to normalize R.M.S. for xfI and xfQ
 %% Tx settings
 syncHeader_zeroMean = 0;    % 0: False. 1: True (decides whether user wants to use synchronization Header for zero-mean signal); only works when we don't randomize bits
 randomize_bits      = 1;    % 0: False. 1: True
 Tt                  = 20;   % Transmission duration (s): only for non test mode
 %% Channel settings (only for TEST mode)
-SNR=100;                 %dB (e.g. 30)
+SNR                 =30;    %dB (e.g. 30)
 %% Rx settings
 Ny                  = 20000;
 frameHeader         = [1 0 1 0 0 1 1 1 0 1]; % frame Sychronization (included in txStream file)
-%% Other settings (only for TEST mode)
+%% Other settings
+ps=hamming(M); % Shaping filter and Matching filter pulse shape
+%% Settings for TEST Mode:
 phi                 = 0;     % Carrier phase error (e.g. pi/8)
-deltafc             = 0;       % Carrier frequency error (e.g. 10)
+deltafc             = 0;     % Carrier frequency error (e.g. 10)
 
 
 % -------------------------------------------------------------------------
@@ -112,6 +116,7 @@ if plot_signals == 1
             stem(t, [synchroHeader, zeros(1, length(disambiguationHeader)), zeros(1, length(payload)), zeros(1,100)]);
             hold on;
             stem(t, [zeros(1, length(synchroHeader)), disambiguationHeader, zeros(1, length(payload)), zeros(1,100)]);
+            legend('XOR bits');
             hold on;
             stem(t, [zeros(1, length(synchroHeader)), zeros(1, length(disambiguationHeader)), payload', zeros(1,100)])
             legend('Synchronization Header', 'Disambiguation Header', 'Payload');
@@ -153,7 +158,6 @@ meQ(1:M:end)= mQ;        % Oversampling the message vector by M
 
 
 % Pulse shaping
-ps=hamming(M);                     % hamming pulse of width M
 msI=filter(ps,1,meI);              % convolve pulse shape with data
 msQ=filter(ps,1,meQ);
 
@@ -257,13 +261,13 @@ if plot_signals == 1
     figure;
     t = (0:length(y)-1)*Ts;
     subplot(2, 2, 1)
-    stem(t, real(y)); title('r2I(t)')
+    stem(t, real(y)); title('Re\{y(t)\}')
     subplot(2, 2, 2)
-    stem(real(y)); title('r2I[k]')
+    stem(real(y)); title('Re\{y[k]\}')
     subplot(2, 2, 3)
-    stem(t, imag(y)); title('r2Q(t)')
+    stem(t, imag(y)); title('Im\{y(t)\}')
     subplot(2, 2, 4)
-    stem(imag(y)); title('r2Q[k]')
+    stem(imag(y)); title('Im\{y[k]\}')
 end
 
 % Inside "y", we have several repetitions of the original vector (x).
@@ -282,8 +286,22 @@ switch automatic_beginning_detection
         % Cross correlation with y:
         [correlation, lags] = xcorr(y, processed_synchroHeader);
         [max_correlation, max_index] = max(real(correlation));
-        max_indexes = find(real(correlation) == max_correlation);
+        max_indexes = find(real(correlation) >= max_correlation - automatic_beginning_detecion_correlation_tolerance);
         starting_index = lags(max_indexes(1))+1;
+
+        if plot_signals == 1
+            figure;
+            subplot(311); stem(processed_synchroHeader_msI); hold on; stem(processed_synchroHeader_msQ); hold off; legend('Extracted synchroHeader from msI', 'Extracted synchroHeader from msQ');
+            subplot(312); stem(real(y)); hold on; stem(imag(y)); hold off; legend('Re\{y\}', 'Im\{y\}')
+            subplot(313);
+            stem(lags, real(correlation));
+            hold on;
+            stem(lags(max_indexes), real(correlation(max_indexes)))
+            yline(max_correlation - automatic_beginning_detecion_correlation_tolerance);
+            hold off;
+            legend('Re\{correlation\}', 'Maximum values', 'Max correlation - tolerance');
+            title('Cross correlation between synchronization Header and received buffer y')
+        end
 end
 
 transmitted_size = length(msI); % Here, we eliminate the added zeros that we added on tx side to fill 5000 samples
@@ -305,33 +323,96 @@ if plot_signals == 1
     stem(r2Q); title('r2Q[k]')
 end
 
-order=30; fbe = [0 0.25 0.3 1]; damps=[1 1 0 0]; b = firpm(order,fbe,damps); xfI = filter(b,1,r2I);
+% LPF:
+order=30; fbe = [0 0.25 0.3 1]; damps=[1 1 0 0]; b = firpm(order,fbe,damps);
 xfI = filter(b,1,r2I);
 xfQ = filter(b,1,r2Q);
-rms_value = rms(xfI + 1j*xfQ);
-xfI = xfI/rms_value;
-xfQ = xfQ/rms_value;
 
-r2I = real(r2);
-r2Q = imag(r2);
+% (Optional): Normalize RMS:
+if normalize_rms == 1
+    rms_value = rms(xfI + 1j*xfQ);
+    xfI = xfI/rms_value;
+    xfQ = xfQ/rms_value;
+end
+disp("RMS of xfI + j*xfQ: " + rms(xfI + 1j*xfQ))
 
-% LPF
-order=30;                              % Order of the filter
-fbe = [0 0.25 0.3 1]; damps=[1 1 0 0]; % LPF design
-b   = firpm(order,fbe,damps);          % impulse response of LPF
-xfI = filter(b,1,r2I);                 % LPF the demodulated signal
-xfQ = filter(b,1,r2Q);
-%% Comment out the next part of code:
-% xfI = msI;
-% xfQ = msQ;
-% 
-% 
-% %% Receiver - Matching filtering + Timing Recovery + Phase recovery and slicer +
-% %             + Phase Ambiguity Correction
-% %matching filter
-% xI=filter(ps,1,xfI); 
-% xQ=filter(ps,1,xfQ); 
-% 
+if plot_signals == 1
+    figure;
+    t = (0:length(xfI)-1)*Ts;
+    subplot(2, 2, 1)
+    stem(t, xfI); title('xfI(t) = LPF\{r2I(t)\}')
+    subplot(2, 2, 2)
+    stem(xfI); title('xfI[k] = LPF\{r2I[k]\}')
+    subplot(2, 2, 3)
+    stem(t, xfQ); title('xfQ(t) = LPF\{r2Q(t)\}')
+    subplot(2, 2, 4)
+    stem(xfQ); title('xfQ[k] = LPF\{r2Q[k]\}')
+end
+
+% Matching filtering
+xI=filter(ps,1,xfI);
+xQ=filter(ps,1,xfQ);
+if plot_signals == 1
+    figure;
+    t = (0:length(xI)-1)*Ts;
+    subplot(2, 2, 1)
+    stem(t, xI); title('xI(t)')
+    subplot(2, 2, 2)
+    stem(xI); title('xI[k]')
+    subplot(2, 2, 3)
+    stem(t, xQ); title('xQ(t)')
+    subplot(2, 2, 4)
+    stem(xQ); title('xQ[k]')
+end
+
+% Timing Recovery
+dseta = 4; Bn=1000;
+figure;
+[ztI, ztQ] = timingRecoveryPLLQPSK(xI, xQ, M, dseta,Bn,fs);
+
+% Phase recovery and slicer
+dseta2 = 1; Bn2 = 500;
+figure;
+[zI, zQ] = phaseRecoveryPLLQPSK(ztI, ztQ, dseta2,Bn2,fs);
+
+% Phase Ambiguity Correction
+rxStream = ambiguityCorrection(zI, zQ, disambiguationHeader);
+
+%% Unframe and Message Visualization - frame synchronization + Presentation Layer
+rh = xcorr(2*rxStream-1, 2*frameHeader-1); Rrh = rh( (length(rh)+1)/2:end );
+[maxim, ind] = max(Rrh); headStart = ind(1);
+if plot_signals == 1
+    figure;
+    subplot(411);
+    stem(2*rxStream-1)
+    title('Unframed stream');
+    subplot(412);
+    stem(2*frameHeader-1)
+    title('Frame Header');
+    subplot(413);
+    stem(Rrh);
+    title('Cross correlation between Unframed stream and Frame Header');
+    subplot(414);
+    stem(2*rxStream-1);
+    hold on;
+    found_header = NaN*zeros(length(rxStream), 1);
+    found_header(ind:ind+length(frameHeader)-1) = rxStream(ind:ind+length(frameHeader)-1);
+    stem(2*found_header-1);
+    legend('Unframed stream', 'Located Frame Header')
+    hold off;
+end
+
+% Presentation layer
+lengthMessagebin = num2str( rxStream(headStart+10:headStart+10+(24-1)) );
+lengthMessage    = bin2dec(lengthMessagebin(:)');
+%lengthMessage=44;
+
+rxMsg = rxStream(headStart+10+24:headStart+10+24+8*(lengthMessage)-1 );
+if randomize_bits == 1
+    rxMsg = xor(random_sequence', rxMsg);
+end
+disp(msg2text(rxMsg')); %ascii to text
+
 % % timing recovery
 % dseta = 1; Bn=25;
 % [ztI, ztQ] = timingRecoveryQPSK(xI, xQ, M,dseta,Bn);
