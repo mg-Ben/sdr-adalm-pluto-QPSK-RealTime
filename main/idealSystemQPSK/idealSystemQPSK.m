@@ -161,6 +161,20 @@ meQ(1:M:end)= mQ;        % Oversampling the message vector by M
 msI=filter(ps,1,meI);              % convolve pulse shape with data
 msQ=filter(ps,1,meQ);
 
+% Plot FT of ps:
+if plot_signals == 1
+    [Ps_jw, f] = freqz(ps, 1, 8192, 'whole', fs);
+    Ps_jw = fftshift(Ps_jw);
+    f = f - fs/2;
+    figure;
+    subplot(211);
+    plot(f, abs(Ps_jw));
+    title('|P_s(j\omega)|');
+    subplot(212);
+    plot(f, angle(Ps_jw), 'r');
+    title('Angle(P_s(j\omega))');
+end
+
 % Show mean of transmitted signals:
 disp("Mean of I signal: " + mean(msI))
 disp("Mean of Q signal: " + mean(msQ))
