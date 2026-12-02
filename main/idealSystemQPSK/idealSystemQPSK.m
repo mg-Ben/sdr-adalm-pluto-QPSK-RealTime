@@ -35,7 +35,11 @@ SNR                 =30;    %dB (e.g. 30)
 Ny                  = 20000;
 frameHeader         = [1 0 1 0 0 1 1 1 0 1]; % frame Sychronization (included in txStream file)
 %% Other settings
-ps=hamming(M); % Shaping filter and Matching filter pulse shape
+% ps = hamming(M); % Shaping filter and Matching filter pulse shape
+beta = 0.5;
+toffset = 0;
+l = (M-1)/(2*M);
+ps = srrc(l, beta, M, toffset); % Final length of pulse-shape is 2*l*M +1. We adjust l such that final length is M
 %% Settings for TEST Mode:
 phi                 = 0;     % Carrier phase error (e.g. pi/8)
 deltafc             = 0;     % Carrier frequency error (e.g. 10)
