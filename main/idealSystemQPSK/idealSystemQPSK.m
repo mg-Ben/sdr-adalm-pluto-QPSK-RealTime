@@ -174,9 +174,11 @@ if plot_signals == 1
     subplot(211);
     plot(f, abs(Ps_jw));
     title('|P_s(j\omega)|');
+    xlabel('f [Hz]');
     subplot(212);
     plot(f, angle(Ps_jw), 'r');
     title('Angle(P_s(j\omega))');
+    xlabel('f [Hz]');
 end
 
 % Show mean of transmitted signals:
