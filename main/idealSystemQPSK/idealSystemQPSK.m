@@ -25,12 +25,14 @@ fc                                                              = 2000;     % Ca
 automatic_beginning_detection                                   = 1;        % Decides whether we want to use an algorithm for automatic detection of beginning for xfI and xfQ or not
 automatic_beginning_detecion_correlation_tolerance              = 0.0005;   % When detecting where to take x signal from 20K received y signal, we use cross correlation and detect the maximum with a tolerance such that correlation >= maximum - tolerance
 normalize_rms                                                   = 0;        % Decides whether we want to normalize R.M.S. for xfI and xfQ
+agc                                                             = 0;        % Decides whether we want to use AGC or not
+agc_mu                                                          = 0.05;     % Automatic Gain Control mu parameter (only in AGC mode on)
 %% Tx settings
 syncHeader_zeroMean = 0;    % 0: False. 1: True (decides whether user wants to use synchronization Header for zero-mean signal); only works when we don't randomize bits
 randomize_bits      = 1;    % 0: False. 1: True
 Tt                  = 20;   % Transmission duration (s): only for non test mode
 %% Channel settings (only for TEST mode)
-SNR                 =30;    %dB (e.g. 30)
+SNR                 = 30;    %dB (e.g. 30)
 %% Rx settings
 Ny                  = 20000;
 frameHeader         = [1 0 1 0 0 1 1 1 0 1]; % frame Sychronization (included in txStream file)
@@ -42,7 +44,7 @@ l = (M-1)/(2*M);
 ps = srrc(l, beta, M, toffset); % Final length of pulse-shape is 2*l*M +1. We adjust l such that final length is M
 %% Settings for TEST Mode:
 phi                 = 0;     % Carrier phase error (e.g. pi/8)
-deltafc             = 0;     % Carrier frequency error (e.g. 10)
+deltafc             = 10;     % Carrier frequency error (e.g. 10)
 
 
 % -------------------------------------------------------------------------
@@ -326,6 +328,12 @@ end
 
 transmitted_size = length(msI); % Here, we eliminate the added zeros that we added on tx side to fill 5000 samples
 y_sample = y(starting_index:starting_index+transmitted_size-1);
+
+% (Optional): implement AGC:
+if agc == 1
+    y_sample = AGC(y_sample, agc_mu, 0);
+end
+
 r2I = real(y_sample);
 r2Q = imag(y_sample);
 

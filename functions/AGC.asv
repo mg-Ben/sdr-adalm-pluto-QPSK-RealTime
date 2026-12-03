@@ -1,0 +1,18 @@
+function [s] = AGC(r, mu, initial_a)
+    a = zeros(size(r));
+    s = zeros(size(r));
+    e = zeros(size(r));
+    % System initialization:
+    a(1) = mu*e(1) + initial_a;
+    for i=2:length(r)
+        e(i) = 1 - abs(s(i-1))^2;
+        a(i) = mu*e(i) + a(i-1);
+        s(i) = r(i)*a(i);
+    end
+    figure;
+    subplot(211);
+    plot(r); hold on; plot(s); hold off;
+    title('Output')
+    subplot(212);
+    plot(a);
+end
